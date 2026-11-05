@@ -227,6 +227,23 @@
 .top-blur--light { background: linear-gradient(to bottom, hsl(var(--background) / 0.75), transparent); }
 .top-blur--dark  { background: linear-gradient(to bottom, rgba(31, 39, 27, 0.8), transparent); }
 
+/* ─── Split portal grid tunnel ──────────────────────── */
+
+.grid-plane { will-change: transform; }
+
+@keyframes grid-run-down {
+  from { transform: translateY(0); }
+  to   { transform: translateY(30px); }
+}
+@keyframes grid-run-up {
+  from { transform: translateY(0); }
+  to   { transform: translateY(-30px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid-plane { animation: none !important; }
+}
+
 /* ─── Lanyard pass idle sway ────────────────────────── */
 
 .pass-sway {

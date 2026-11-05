@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { motion, useInView, AnimatePresence, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { motion, useInView, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Cpu, Gamepad2 } from "lucide-react";
+import { PortalScene, SceneSlot } from "./three/SceneSlot";
 
 type SideId = "tech" | "gaming";
 
@@ -55,36 +56,52 @@ const sides: Side[] = [
   },
 ];
 
-/** Endless vertical word ribbon — speeds up when its panel is hovered */
-const WordColumn = ({
-  words,
-  active,
-  className,
-  reverse = false,
-}: {
-  words: string[];
-  active: boolean;
-  className?: string;
-  reverse?: boolean;
-}) => (
-  <div className={`pointer-events-none absolute inset-y-0 overflow-hidden ${className ?? ""}`}>
-    <motion.div
-      animate={{ y: reverse ? ["-50%", "0%"] : ["0%", "-50%"] }}
-      transition={{ duration: active ? 7 : 22, ease: "linear", repeat: Infinity }}
-      className="flex flex-col items-center gap-8 py-4"
+/**
+ * 3D grid tunnel: a floor and a ceiling plane in perspective, both streaming toward the
+ * viewer and meeting at a glowing horizon behind the title. Pure CSS — no extra WebGL.
+ */
+const GridTunnel = ({ color, active }: { color: string; active: boolean }) => {
+  const plane = (kind: "floor" | "ceil"): React.CSSProperties => ({
+    position: "absolute",
+    left: "-60%",
+    width: "220%",
+    height: "140%",
+    ...(kind === "floor" ? { top: "50%", transformOrigin: "50% 0%" } : { bottom: "50%", transformOrigin: "50% 100%" }),
+    transform: `rotateX(${kind === "floor" ? 72 : -72}deg)`,
+    overflow: "hidden",
+    // fade into the horizon
+    maskImage: `linear-gradient(${kind === "floor" ? "to bottom" : "to top"}, transparent 0%, black 45%)`,
+    WebkitMaskImage: `linear-gradient(${kind === "floor" ? "to bottom" : "to top"}, transparent 0%, black 45%)`,
+  });
+  // The grid itself slides one cell per loop via transform (GPU-composited, no repaint)
+  const lines = (kind: "floor" | "ceil"): React.CSSProperties => ({
+    position: "absolute",
+    inset: kind === "floor" ? "-30px 0 0 0" : "0 0 -30px 0",
+    backgroundImage: `linear-gradient(${color} 1.5px, transparent 1.5px), linear-gradient(90deg, ${color} 1.5px, transparent 1.5px)`,
+    backgroundSize: "30px 30px",
+    animation: `${kind === "floor" ? "grid-run-down" : "grid-run-up"} 0.9s linear infinite`,
+  });
+
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-500"
+      style={{ perspective: "420px", perspectiveOrigin: "50% 50%", opacity: active ? 0.55 : 0.3 }}
     >
-      {[...words, ...words].map((w, i) => (
-        <span
-          key={i}
-          className="select-none whitespace-nowrap font-display text-2xl uppercase leading-none tracking-tight md:text-3xl"
-          style={{ writingMode: "vertical-rl" }}
-        >
-          {w}
-        </span>
-      ))}
-    </motion.div>
-  </div>
-);
+      <div style={plane("floor")}>
+        <div className="grid-plane" style={lines("floor")} />
+      </div>
+      <div style={plane("ceil")}>
+        <div className="grid-plane" style={lines("ceil")} />
+      </div>
+      {/* horizon glow */}
+      <div
+        className="absolute inset-x-0 top-1/2 h-24 -translate-y-1/2 blur-2xl"
+        style={{ background: `radial-gradient(ellipse at center, ${color}, transparent 70%)`, opacity: 0.35 }}
+      />
+    </div>
+  );
+};
 
 const Panel = ({
   side,
@@ -144,14 +161,13 @@ const Panel = ({
             className="absolute inset-0"
           />
 
-          {/* Vertical word ribbons */}
-          <div
-            className="transition-opacity duration-300"
-            style={{ color: textColor, opacity: active ? 0.28 : 0.1 }}
-          >
-            <WordColumn words={side.words} active={active} className="left-3 md:left-6" />
-            <WordColumn words={side.words} active={active} reverse className="right-3 md:right-6" />
-          </div>
+          {/* 3D grid tunnel — neon volt on the dark gaming side until the flood covers it */}
+          <GridTunnel color={side.id === "gaming" && !active ? "#C6F24E" : "#1F271B"} active={active} />
+
+          {/* 3D ring of objects orbiting the title — speeds up on hover */}
+          <SceneSlot className="pointer-events-none absolute inset-0">
+            {(on) => <PortalScene active={on} hovered={active} dimmed={dimmed} kind={side.id} />}
+          </SceneSlot>
 
           {/* Content */}
           <motion.div
@@ -233,6 +249,127 @@ const Panel = ({
   );
 };
 
+/* ───────────────────────── VS coin ───────────────────────── */
+
+const COIN = 112; // px
+const EDGE = 14; // coin thickness in px
+
+const CoinFace = ({ back }: { back?: boolean }) => {
+  const tech = !back;
+  const Icon = tech ? Cpu : Gamepad2;
+  return (
+    <div
+      className="absolute inset-0 flex flex-col items-center justify-center rounded-full"
+      style={{
+        transform: `${back ? "rotateY(180deg) " : ""}translateZ(${EDGE / 2}px)`,
+        backfaceVisibility: "hidden",
+        background: tech
+          ? "radial-gradient(circle at 35% 30%, #FFB46B 0%, #F77F1A 45%, #C85A06 100%)"
+          : "radial-gradient(circle at 35% 30%, #EFFFA6 0%, #C6F24E 45%, #8DB521 100%)",
+        border: "3px solid #1F271B",
+      }}
+    >
+      {/* ridged rim */}
+      <span
+        className="absolute inset-[5px] rounded-full"
+        style={{
+          background: "repeating-conic-gradient(rgba(31,39,27,0.35) 0 4deg, transparent 4deg 9deg)",
+          WebkitMask: "radial-gradient(circle, transparent 62%, black 63%)",
+          mask: "radial-gradient(circle, transparent 62%, black 63%)",
+        }}
+      />
+      {/* sheen */}
+      <span className="absolute inset-0 rounded-full" style={{ background: "linear-gradient(130deg, rgba(255,255,255,0.45), transparent 45%)" }} />
+      <Icon className="relative h-8 w-8" style={{ color: "#1F271B" }} strokeWidth={2.4} />
+      <span className="relative mt-1 font-display text-[11px] uppercase leading-none tracking-wider" style={{ color: "#1F271B" }}>
+        {tech ? "Tech" : "Gaming"}
+      </span>
+    </div>
+  );
+};
+
+const VsCoin = ({ hovered, inView }: { hovered: SideId | null; inView: boolean }) => {
+  const reduce = useReducedMotion();
+  // Hovering one side nudges you to the other: show the opposite face
+  const target = hovered === "tech" ? 180 : hovered === "gaming" ? 0 : null;
+  const ringText =
+    hovered === "tech" ? "ENTER GAMING ✦ ENTER GAMING ✦ " : hovered === "gaming" ? "ENTER TECH ✦ ENTER TECH ✦ " : "PICK YOUR SIDE ✦ PICK YOUR SIDE ✦ ";
+  const ink = "#FAF0D7";
+
+  return (
+    <motion.div
+      initial={{ scale: 0, rotate: -180 }}
+      animate={inView ? { scale: 1, rotate: 0, left: hovered === "tech" ? "75%" : hovered === "gaming" ? "22%" : "50%" } : {}}
+      transition={{ type: "spring", stiffness: 160, damping: 18 }}
+      style={{ left: "50%" }}
+      className="pointer-events-none absolute top-1/2 z-20 hidden -translate-x-1/2 -translate-y-1/2 md:block"
+    >
+      <div className="relative flex h-44 w-44 items-center justify-center">
+        {/* energy pulses */}
+        {!reduce &&
+          [0, 1].map((k) => (
+            <motion.span
+              key={k}
+              className="absolute rounded-full border-2"
+              style={{ width: COIN, height: COIN, borderColor: hovered === "tech" ? "#C6F24E" : "#F77F1A" }}
+              animate={{ scale: [1, 1.55], opacity: [0.7, 0] }}
+              transition={{ duration: 2, repeat: Infinity, delay: k, ease: "easeOut" }}
+            />
+          ))}
+
+        {/* orbiting ring text on a dark band */}
+        <div className="absolute inset-0 rounded-full border-2 border-[#FAF0D7] bg-[#1F271B] shadow-[0_0_0_2px_#1F271B,5px_5px_0_2px_rgba(31,39,27,0.45)]" />
+        <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full animate-spin-slow">
+          <defs>
+            <path id="vs-ring" d="M 50,50 m -42,0 a 42,42 0 1,1 84,0 a 42,42 0 1,1 -84,0" />
+          </defs>
+          <text fill={ink} fontFamily="inherit" fontSize="7.6" fontWeight="bold" letterSpacing="0.2em">
+            <textPath href="#vs-ring">{ringText}</textPath>
+          </text>
+        </svg>
+
+        {/* the coin */}
+        <div style={{ perspective: 700, width: COIN, height: COIN }} className="relative">
+          <motion.div
+            className="relative h-full w-full"
+            style={{ transformStyle: "preserve-3d" }}
+            animate={target === null ? (reduce ? { rotateY: 0 } : { rotateY: [0, 0, 180, 180, 360] }) : { rotateY: target }}
+            transition={
+              target === null
+                ? { duration: 4.5, repeat: Infinity, ease: "easeInOut", times: [0, 0.3, 0.5, 0.8, 1] }
+                : { type: "spring", stiffness: 120, damping: 14 }
+            }
+          >
+            {/* thickness: stacked edge discs */}
+            {Array.from({ length: EDGE }).map((_, i) => (
+              <span
+                key={i}
+                className="absolute inset-0 rounded-full"
+                style={{
+                  transform: `translateZ(${i - EDGE / 2 + 0.5}px)`,
+                  background: i % 3 === 0 ? "#3B3A1E" : "#1F271B",
+                }}
+              />
+            ))}
+            <CoinFace />
+            <CoinFace back />
+          </motion.div>
+        </div>
+
+        {/* VS tag pinned under the coin */}
+        <motion.span
+          className="absolute -bottom-1 rounded-md border-2 border-[#1F271B] bg-[#FAF0D7] px-2.5 py-0.5 font-display text-sm uppercase leading-none shadow-[3px_3px_0_#1F271B]"
+          animate={reduce ? undefined : { rotate: [-4, 4, -4] }}
+          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+          style={{ color: "#F77F1A" }}
+        >
+          VS
+        </motion.span>
+      </div>
+    </motion.div>
+  );
+};
+
 const SplitPortal = () => {
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-120px" });
@@ -255,86 +392,8 @@ const SplitPortal = () => {
           </motion.div>
         ))}
 
-        {/* Spinning badge on the seam — reacts to which side is hovered */}
-        {(() => {
-          const badgeBg =
-            hovered === "tech"    ? "#C6F24E"               // volt  → nudge user toward gaming
-            : hovered === "gaming" ? "#F77F1A"              // orange → nudge user toward tech
-            : "hsl(var(--background))";
-          const badgeBorder =
-            hovered ? "#1F271B" : "hsl(var(--foreground))";
-          const ringText =
-            hovered === "tech"    ? "ENTER GAMING ✦ ENTER GAMING ✦"
-            : hovered === "gaming" ? "ENTER TECH ✦ ENTER TECH ✦"
-            : "PICK YOUR SIDE ✦ PICK YOUR SIDE ✦";
-          const CenterIcon =
-            hovered === "tech"    ? Gamepad2
-            : hovered === "gaming" ? Cpu
-            : null;
-
-          return (
-            <motion.div
-              initial={{ scale: 0, rotate: -180 }}
-              animate={inView ? {
-                scale: 1,
-                rotate: 0,
-                left: hovered === "tech" ? "75%" : hovered === "gaming" ? "22%" : "50%",
-              } : {}}
-              transition={{ delay: inView ? 0 : 0.7, type: "spring", stiffness: 160, damping: 18 }}
-              style={{ left: "50%" }}
-              className="pointer-events-none absolute top-1/2 z-20 hidden -translate-x-1/2 -translate-y-1/2 md:block"
-            >
-              <motion.div
-                animate={{ background: badgeBg, borderColor: badgeBorder }}
-                transition={{ duration: 0.3 }}
-                className="relative flex h-32 w-32 items-center justify-center rounded-full border-2"
-                style={{ boxShadow: `6px 6px 0 ${badgeBorder}` }}
-              >
-                {/* Spinning ring text — swaps on hover */}
-                <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full animate-spin-slow">
-                  <defs>
-                    <path id="portal-circle" d="M 50,50 m -38,0 a 38,38 0 1,1 76,0 a 38,38 0 1,1 -76,0" />
-                  </defs>
-                  <text
-                    fill={hovered ? "#1F271B" : "hsl(var(--foreground))"}
-                    fontFamily="inherit"
-                    fontSize="9.5"
-                    fontWeight="bold"
-                    letterSpacing="0.22em"
-                  >
-                    <textPath href="#portal-circle">{ringText}</textPath>
-                  </text>
-                </svg>
-
-                {/* Center — VS idle, icon when hovered */}
-                <AnimatePresence mode="wait">
-                  {CenterIcon ? (
-                    <motion.span
-                      key={hovered}
-                      initial={{ scale: 0, rotate: -30 }}
-                      animate={{ scale: 1, rotate: 0 }}
-                      exit={{ scale: 0, rotate: 30 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 18 }}
-                    >
-                      <CenterIcon className="h-9 w-9" style={{ color: "#1F271B" }} />
-                    </motion.span>
-                  ) : (
-                    <motion.span
-                      key="vs"
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      exit={{ scale: 0 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 18 }}
-                      className="font-display text-2xl uppercase text-primary"
-                    >
-                      VS
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            </motion.div>
-          );
-        })()}
+        {/* 3D coin on the seam — flips between the two sides, snaps to the other side on hover */}
+        <VsCoin hovered={hovered} inView={inView} />
       </div>
     </section>
   );

@@ -30,5 +30,6 @@ export const StatementScene = lazy(() => scenes().then((m) => ({ default: m.Stat
 export const ContactScene = lazy(() => scenes().then((m) => ({ default: m.ContactScene })));
 export const TechScene = lazy(() => scenes().then((m) => ({ default: m.TechScene })));
 export const GamingScene = lazy(() => scenes().then((m) => ({ default: m.GamingScene })));
+export const PortalScene = lazy(() => scenes().then((m) => ({ default: m.PortalScene })));
 export const NotFoundScene = lazy(() => scenes().then((m) => ({ default: m.NotFoundScene })));
 export const GlobeScene = lazy(() => import("./globe").then((m) => ({ default: m.GlobeScene })));

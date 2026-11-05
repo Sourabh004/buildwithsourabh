@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
-import { Float, Outlines, RoundedBox } from "@react-three/drei";
+import { AdaptiveDpr, Float, Outlines, RoundedBox } from "@react-three/drei";
 import { easing } from "maath";
 import * as THREE from "three";
 
@@ -149,12 +149,15 @@ export const SceneCanvas = ({
   line = C.ink,
   camera = [0, 0, 11],
   fov = 40,
+  passive = false,
 }: {
   active: boolean;
   children: ReactNode;
   line?: string;
   camera?: [number, number, number];
   fov?: number;
+  /** decorative only: let clicks fall through to whatever is underneath */
+  passive?: boolean;
 }) => {
   usePointerTracking();
   const [still, setStill] = useState(false);
@@ -171,11 +174,14 @@ export const SceneCanvas = ({
     <Canvas
       aria-hidden
       frameloop={active ? "always" : "never"}
-      dpr={[1, 1.75]}
+      // Several canvases share the page, so keep resolution modest and let it drop under load
+      dpr={[1, 1.25]}
+      performance={{ min: 0.6 }}
       camera={{ position: camera, fov }}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
-      style={{ background: "transparent" }}
+      style={{ background: "transparent", pointerEvents: passive ? "none" : undefined }}
     >
+      <AdaptiveDpr pixelated={false} />
       <SceneContext.Provider value={opts}>
         <ambientLight intensity={0.9} />
         <directionalLight position={[4, 6, 5]} intensity={2.4} />

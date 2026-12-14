@@ -331,7 +331,7 @@ export const GlobeScene = ({
         return;
       }
       e.preventDefault();
-      e.stopPropagation(); // keep Lenis from also scrolling the page
+      e.stopPropagation();
       drag.current.zoom = clampZoom(drag.current.zoom + e.deltaY * 0.0035);
     };
     el.addEventListener("wheel", onWheel, { passive: false });

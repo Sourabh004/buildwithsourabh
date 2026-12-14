@@ -18,7 +18,7 @@ const OnTheRoadSection = () => {
   const pickFromPass = (i: number) => {
     setSelected(i);
     const el = globeRef.current;
-    if (el) window.__lenis ? window.__lenis.scrollTo(el, { offset: -110 }) : el.scrollIntoView({ behavior: "smooth" });
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 110, behavior: "smooth" });
   };
 
   return (

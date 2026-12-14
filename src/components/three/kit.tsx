@@ -150,6 +150,8 @@ export const SceneCanvas = ({
   camera = [0, 0, 11],
   fov = 40,
   passive = false,
+  shadows = false,
+  lights = true,
 }: {
   active: boolean;
   children: ReactNode;
@@ -158,6 +160,10 @@ export const SceneCanvas = ({
   fov?: number;
   /** decorative only: let clicks fall through to whatever is underneath */
   passive?: boolean;
+  /** soft shadow maps (only the realistic desk scene uses these) */
+  shadows?: boolean;
+  /** false = the scene brings its own lighting */
+  lights?: boolean;
 }) => {
   usePointerTracking();
   const [still, setStill] = useState(false);
@@ -174,8 +180,9 @@ export const SceneCanvas = ({
     <Canvas
       aria-hidden
       frameloop={active ? "always" : "never"}
-      // Several canvases share the page, so keep resolution modest and let it drop under load
-      dpr={[1, 1.25]}
+      shadows={shadows}
+      // Several canvases share the page, so render at 1x and let it drop under load
+      dpr={[0.75, 1]}
       performance={{ min: 0.6 }}
       camera={{ position: camera, fov }}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
@@ -183,9 +190,13 @@ export const SceneCanvas = ({
     >
       <AdaptiveDpr pixelated={false} />
       <SceneContext.Provider value={opts}>
-        <ambientLight intensity={0.9} />
-        <directionalLight position={[4, 6, 5]} intensity={2.4} />
-        <directionalLight position={[-5, -2, 3]} intensity={0.5} color={C.yellow} />
+        {lights && (
+          <>
+            <ambientLight intensity={0.9} />
+            <directionalLight position={[4, 6, 5]} intensity={2.4} />
+            <directionalLight position={[-5, -2, 3]} intensity={0.5} color={C.yellow} />
+          </>
+        )}
         {children}
       </SceneContext.Provider>
     </Canvas>

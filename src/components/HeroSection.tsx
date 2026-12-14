@@ -240,7 +240,7 @@ const HeroSection = () => {
       </motion.div>
 
       {/* Decorative shapes */}
-      <span className="pointer-events-none absolute left-[8%] top-[18%] hidden animate-spin-slow font-display text-5xl text-primary lg:block">✱</span>
+      <span className="pointer-events-none absolute left-[8%] top-[18%] hidden font-display text-5xl text-primary lg:block">✱</span>
       <span className="pointer-events-none absolute right-[14%] top-[22%] hidden h-6 w-6 rotate-12 border-2 border-foreground bg-accent lg:block" style={{ boxShadow: "3px 3px 0 hsl(var(--foreground))" }} />
 
       {/* Scroll indicator */}
@@ -251,12 +251,7 @@ const HeroSection = () => {
         className="absolute bottom-10 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-2 md:flex"
       >
         <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground">Scroll</span>
-        <motion.div
-          animate={{ y: [0, 8, 0] }}
-          transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-        >
-          <ArrowDown className="h-5 w-5 text-foreground" />
-        </motion.div>
+        <ArrowDown className="h-5 w-5 text-foreground" />
       </motion.div>
     </section>
   );

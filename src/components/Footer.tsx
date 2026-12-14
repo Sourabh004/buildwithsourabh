@@ -27,7 +27,7 @@ const Footer = () => {
   const rotateX = useTransform(scrollYProgress, [0, 1], [70, 0]);
   const y = useTransform(scrollYProgress, [0, 1], [80, 0]);
 
-  const toTop = () => (window.__lenis ? window.__lenis.scrollTo(0) : window.scrollTo({ top: 0, behavior: "smooth" }));
+  const toTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
   return (
     <footer ref={ref} className="relative overflow-hidden border-t-2 border-foreground bg-card text-foreground">

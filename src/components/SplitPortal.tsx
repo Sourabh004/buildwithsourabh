@@ -1,29 +1,29 @@
-import { useRef, useState } from "react";
-import { motion, useInView, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useInView, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Cpu, Gamepad2 } from "lucide-react";
-import { PortalScene, SceneSlot } from "./three/SceneSlot";
+import { ArrowUpRight, Sparkles } from "lucide-react";
+import { DeskScene, SceneSlot } from "./three/SceneSlot";
+import { alsoVisited, stops } from "@/data/events";
 
 type SideId = "tech" | "gaming";
+
+type Stat = { label: string; value: string };
 
 type Side = {
   id: SideId;
   num: string;
   title: string;
   to: string;
-  desc: string;
-  tags: string[];
-  words: string[];
-  icon: React.ElementType;
-  /** idle panel background */
+  stats: Stat[];
   bg: string;
-  /** flood color that rises on hover */
-  flood: string;
-  /** text color when idle */
   ink: string;
-  /** text color once the flood covers the panel */
-  inkActive: string;
 };
+
+/** One accent for both sides, so the pair reads as one design (cream / ink + orange) */
+const ACCENT = "#F77F1A";
+
+// Every figure here comes from the site's own data: the AI Stack list, the event stops, the About stats
+const cities = new Set([...stops.map((s) => s.city), ...alsoVisited.map((s) => s.city)]).size;
 
 const sides: Side[] = [
   {
@@ -31,74 +31,95 @@ const sides: Side[] = [
     num: "01",
     title: "TECH",
     to: "/tech",
-    desc: "Data pipelines, AI agents and automations that do the boring work for me.",
-    tags: ["AI AGENTS", "ANALYTICS", "AUTOMATION"],
-    words: ["N8N", "SQL", "POWER BI", "BIGQUERY", "OPENAI", "AIRTABLE", "PYTHON", "LOOKER"],
-    icon: Cpu,
+    stats: [
+      { label: "Tools", value: "12" },
+      { label: "Main", value: "n8n" },
+      { label: "AI", value: "Claude · GPT" },
+    ],
     bg: "hsl(var(--background))",
-    flood: "#F77F1A",
     ink: "hsl(var(--foreground))",
-    inkActive: "hsl(var(--foreground))",
   },
   {
     id: "gaming",
     num: "02",
     title: "GAMING",
     to: "/gaming",
-    desc: "Esports, community and the culture of play — analyzed like a dataset.",
-    tags: ["ESPORTS", "COMMUNITY", "CULTURE"],
-    words: ["ESPORTS", "PC GAMING", "VIEWERSHIP", "STREAMS", "DISCORD", "MOTORSPORT", "META", "RANKED"],
-    icon: Gamepad2,
+    stats: [
+      { label: "Events", value: String(stops.length) },
+      { label: "Cities", value: String(cities) },
+      { label: "Years", value: "6+" },
+    ],
     bg: "hsl(var(--foreground))",
-    flood: "#C6F24E",
     ink: "hsl(var(--background))",
-    inkActive: "hsl(var(--foreground))",
   },
 ];
 
-/**
- * 3D grid tunnel: a floor and a ceiling plane in perspective, both streaming toward the
- * viewer and meeting at a glowing horizon behind the title. Pure CSS — no extra WebGL.
- */
-const GridTunnel = ({ color, active }: { color: string; active: boolean }) => {
-  const plane = (kind: "floor" | "ceil"): React.CSSProperties => ({
-    position: "absolute",
-    left: "-60%",
-    width: "220%",
-    height: "140%",
-    ...(kind === "floor" ? { top: "50%", transformOrigin: "50% 0%" } : { bottom: "50%", transformOrigin: "50% 100%" }),
-    transform: `rotateX(${kind === "floor" ? 72 : -72}deg)`,
-    overflow: "hidden",
-    // fade into the horizon
-    maskImage: `linear-gradient(${kind === "floor" ? "to bottom" : "to top"}, transparent 0%, black 45%)`,
-    WebkitMaskImage: `linear-gradient(${kind === "floor" ? "to bottom" : "to top"}, transparent 0%, black 45%)`,
-  });
-  // The grid itself slides one cell per loop via transform (GPU-composited, no repaint)
-  const lines = (kind: "floor" | "ceil"): React.CSSProperties => ({
-    position: "absolute",
-    inset: kind === "floor" ? "-30px 0 0 0" : "0 0 -30px 0",
-    backgroundImage: `linear-gradient(${color} 1.5px, transparent 1.5px), linear-gradient(90deg, ${color} 1.5px, transparent 1.5px)`,
-    backgroundSize: "30px 30px",
-    animation: `${kind === "floor" ? "grid-run-down" : "grid-run-up"} 0.9s linear infinite`,
-  });
+const EASE = [0.22, 1, 0.36, 1] as const;
 
+/** Quiet stats row: a hairline, three small figures and an "enter" link. Orange only shows on hover. */
+const StatStrip = ({ side, active }: { side: Side; active: boolean }) => (
+  <div className="w-full max-w-[26rem] text-left">
+    <span className="block h-px w-full bg-current opacity-20" />
+    <div className="mt-3 flex items-end justify-between gap-6">
+      <div className="flex gap-6">
+        {side.stats.map((s) => (
+          <div key={s.label} className="whitespace-nowrap">
+            <span className="block font-grotesk text-[9px] font-bold uppercase tracking-[0.2em] opacity-55">{s.label}</span>
+            <span className="mt-1 block font-grotesk text-base font-bold leading-none">{s.value}</span>
+          </div>
+        ))}
+      </div>
+      <span
+        className="flex items-center gap-1.5 whitespace-nowrap font-grotesk text-[10px] font-bold uppercase tracking-[0.2em] transition-colors duration-300"
+        style={{ color: active ? ACCENT : undefined }}
+      >
+        Enter
+        <motion.span animate={{ rotate: active ? 45 : 0 }} transition={{ type: "spring", stiffness: 300, damping: 18 }}>
+          <ArrowUpRight className="h-4 w-4" strokeWidth={2.4} />
+        </motion.span>
+      </span>
+    </div>
+  </div>
+);
+
+const ROWS = 4;
+const HERO_ROW = 1;
+
+/**
+ * The title stacked four times on the outer side of the panel, kept clear of the character
+ * on the seam: outlined echoes around one solid row. Sized to the free width (container
+ * units) so "GAMING" never runs under the desk. On hover the rows line up and the solid row
+ * turns orange.
+ */
+const WordStack = ({ side, active, dimmed }: { side: Side; active: boolean; dimmed: boolean }) => {
+  const tech = side.id === "tech";
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-500"
-      style={{ perspective: "420px", perspectiveOrigin: "50% 50%", opacity: active ? 0.55 : 0.3 }}
-    >
-      <div style={plane("floor")}>
-        <div className="grid-plane" style={lines("floor")} />
-      </div>
-      <div style={plane("ceil")}>
-        <div className="grid-plane" style={lines("ceil")} />
-      </div>
-      {/* horizon glow */}
+    <div aria-hidden className="pointer-events-none w-full select-none" style={{ containerType: "inline-size" }}>
       <div
-        className="absolute inset-x-0 top-1/2 h-24 -translate-y-1/2 blur-2xl"
-        style={{ background: `radial-gradient(ellipse at center, ${color}, transparent 70%)`, opacity: 0.35 }}
-      />
+        className={`flex flex-col font-display uppercase leading-[0.86] tracking-tight ${tech ? "items-start" : "items-start md:items-end"}`}
+        style={{ fontSize: "min(17cqw, 9.5rem)" }}
+      >
+        {Array.from({ length: ROWS }).map((_, i) => {
+          const hero = i === HERO_ROW;
+          // idle rows step in a little; hovering lines them up
+          const rest = (i % 2 ? 0.22 : 0) * (tech ? 1 : -1);
+          return (
+            <motion.span
+              key={i}
+              className="block whitespace-nowrap"
+              animate={{
+                x: `${active ? 0 : rest}em`,
+                opacity: hero ? 1 : active ? 0.55 : dimmed ? 0.2 : 0.35,
+                color: hero ? (active ? ACCENT : side.ink) : "rgba(0,0,0,0)",
+              }}
+              transition={{ duration: 0.55, delay: active ? i * 0.05 : 0, ease: EASE }}
+              style={{ WebkitTextStroke: hero ? undefined : `1.5px ${side.ink}` }}
+            >
+              {side.title}
+            </motion.span>
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -118,253 +139,114 @@ const Panel = ({
 }) => {
   const active = hovered === side.id;
   const dimmed = hovered !== null && !active;
-  const Icon = side.icon;
-  const textColor = active ? side.inkActive : side.ink;
-
-  // Content block tilts toward the pointer while the panel is hovered
-  const px = useMotionValue(0.5);
-  const py = useMotionValue(0.5);
-  const tiltSpring = { stiffness: 150, damping: 16 };
-  const tiltX = useSpring(useTransform(py, [0, 1], [10, -10]), tiltSpring);
-  const tiltY = useSpring(useTransform(px, [0, 1], [-14, 14]), tiltSpring);
-  const onTilt = (e: React.PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    px.set((e.clientX - r.left) / r.width);
-    py.set((e.clientY - r.top) / r.height);
-  };
+  const tech = side.id === "tech";
 
   return (
     <motion.div
       initial={{ x: index === 0 ? "-100%" : "100%" }}
       animate={inView ? { x: "0%" } : {}}
-      transition={{ duration: 0.9, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-      style={{ background: side.bg, flexBasis: 0 }}
-      className="relative min-h-[55vh] flex-1 overflow-hidden border-foreground max-md:border-b-2 md:min-h-0 md:border-r-2 md:last:border-r-0"
+      transition={{ duration: 0.9, delay: 0.1, ease: EASE }}
+      style={{ background: side.bg, flexBasis: 0, color: side.ink }}
+      className="relative min-h-[60vh] flex-1 overflow-hidden border-foreground max-md:border-b-2 md:min-h-0 md:border-r-2 md:last:border-r-0"
     >
-      <motion.div
-        animate={{ flexGrow: 1 }}
-        className="h-full w-full"
-        onMouseEnter={() => setHovered(side.id)}
-        onMouseLeave={() => {
-          setHovered(null);
-          px.set(0.5);
-          py.set(0.5);
-        }}
-        onPointerMove={onTilt}
-      >
-        <Link to={side.to} className="cursor-hover block h-full w-full">
-          {/* Color flood rising from the bottom */}
+      <div className="h-full w-full" onMouseEnter={() => setHovered(side.id)} onMouseLeave={() => setHovered(null)}>
+        <Link to={side.to} className="cursor-hover block h-full w-full" aria-label={`Enter ${side.title.toLowerCase()}`}>
+          {/* Focus: the side you're not on goes out of focus */}
           <motion.div
-            animate={{ scaleY: active ? 1 : 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-            style={{ background: side.flood, originY: 1 }}
-            className="absolute inset-0"
-          />
-
-          {/* 3D grid tunnel — neon volt on the dark gaming side until the flood covers it */}
-          <GridTunnel color={side.id === "gaming" && !active ? "#C6F24E" : "#1F271B"} active={active} />
-
-          {/* 3D ring of objects orbiting the title — speeds up on hover */}
-          <SceneSlot className="pointer-events-none absolute inset-0">
-            {(on) => <PortalScene active={on} hovered={active} dimmed={dimmed} kind={side.id} />}
-          </SceneSlot>
-
-          {/* Content */}
-          <motion.div
-            animate={{ scale: dimmed ? 0.92 : 1, opacity: dimmed ? 0.55 : 1 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-            className="relative flex h-full flex-col items-center justify-center gap-5 px-12 py-16 text-center transition-colors duration-300 md:gap-7"
-            style={{ color: textColor, rotateX: tiltX, rotateY: tiltY, transformPerspective: 900 }}
+            className="relative h-full w-full"
+            animate={{ filter: dimmed ? "blur(6px)" : "blur(0px)", opacity: dimmed ? 0.55 : 1 }}
+            transition={{ duration: 0.8, ease: EASE }}
           >
-            {/* Tag */}
-            <span
-              className="flex items-center gap-2 rounded-full border-2 px-4 py-1.5 font-grotesk text-[10px] font-bold uppercase tracking-widest"
-              style={{ borderColor: textColor }}
+            {/* Word stack in the middle, stats at the bottom; both kept clear of the seam */}
+            <div
+              className={`relative flex h-full flex-col justify-between gap-8 px-6 pb-8 pt-10 md:px-10 md:pb-10 md:pt-14 ${
+                tech ? "md:items-start md:pr-[250px]" : "md:items-end md:pl-[250px] md:text-right"
+              }`}
             >
-              <Icon className="h-3.5 w-3.5" />
-              {side.num} / THE {side.title} SIDE
-            </span>
+              <div className="flex w-full flex-1 items-center">
+                <WordStack side={side} active={active} dimmed={dimmed} />
+              </div>
 
-            {/* Giant title — outline crossfades to solid on hover */}
-            <span
-              className="relative block font-display uppercase leading-none tracking-tight"
-              style={{ fontSize: "clamp(3.25rem, 6.5vw, 8.5rem)" }}
-            >
-              <motion.span
-                animate={{ opacity: active ? 0 : 1 }}
-                transition={{ duration: 0.25 }}
-                className="block"
-                style={{ WebkitTextStroke: `2px ${textColor}`, color: "transparent" }}
-                aria-hidden
-              >
-                {side.title}
-              </motion.span>
-              <motion.span
-                animate={{ opacity: active ? 1 : 0, rotate: active ? -2 : 0, scale: active ? 1.04 : 1 }}
-                transition={{ duration: 0.25 }}
-                className="absolute inset-0 block"
-              >
-                {side.title}
-              </motion.span>
-            </span>
-
-            <p className="max-w-xs text-sm font-medium leading-relaxed opacity-80 md:text-base">
-              {side.desc}
-            </p>
-
-            {/* Tag pills */}
-            <div className="flex flex-wrap justify-center gap-2">
-              {side.tags.map((t) => (
-                <span
-                  key={t}
-                  className="rounded-full border-2 px-3 py-1 font-grotesk text-[10px] font-bold uppercase tracking-wider"
-                  style={{ borderColor: textColor }}
-                >
-                  {t}
-                </span>
-              ))}
+              <StatStrip side={side} active={active} />
             </div>
-
-            {/* Enter button */}
-            <span className="mt-2 flex items-center gap-3">
-              <motion.span
-                animate={{ rotate: active ? 45 : 0, scale: active ? 1.15 : 1 }}
-                transition={{ type: "spring", stiffness: 300, damping: 18 }}
-                className="flex h-12 w-12 items-center justify-center rounded-full border-2"
-                style={{ borderColor: textColor, background: active ? textColor : "transparent" }}
-              >
-                <ArrowUpRight
-                  className="h-5 w-5 transition-colors duration-200"
-                  style={{ color: active ? side.flood : textColor }}
-                />
-              </motion.span>
-              <span className="font-grotesk text-xs font-bold uppercase tracking-widest">
-                Enter {side.title.toLowerCase()}
-              </span>
-            </span>
           </motion.div>
         </Link>
-      </motion.div>
+      </div>
     </motion.div>
   );
 };
 
-/* ───────────────────────── VS coin ───────────────────────── */
+/* ───────────────────────── Desk corner ───────────────────────── */
 
-const COIN = 112; // px
-const EDGE = 14; // coin thickness in px
-
-const CoinFace = ({ back }: { back?: boolean }) => {
-  const tech = !back;
-  const Icon = tech ? Cpu : Gamepad2;
-  return (
-    <div
-      className="absolute inset-0 flex flex-col items-center justify-center rounded-full"
-      style={{
-        transform: `${back ? "rotateY(180deg) " : ""}translateZ(${EDGE / 2}px)`,
-        backfaceVisibility: "hidden",
-        background: tech
-          ? "radial-gradient(circle at 35% 30%, #FFB46B 0%, #F77F1A 45%, #C85A06 100%)"
-          : "radial-gradient(circle at 35% 30%, #EFFFA6 0%, #C6F24E 45%, #8DB521 100%)",
-        border: "3px solid #1F271B",
-      }}
-    >
-      {/* ridged rim */}
-      <span
-        className="absolute inset-[5px] rounded-full"
-        style={{
-          background: "repeating-conic-gradient(rgba(31,39,27,0.35) 0 4deg, transparent 4deg 9deg)",
-          WebkitMask: "radial-gradient(circle, transparent 62%, black 63%)",
-          mask: "radial-gradient(circle, transparent 62%, black 63%)",
-        }}
-      />
-      {/* sheen */}
-      <span className="absolute inset-0 rounded-full" style={{ background: "linear-gradient(130deg, rgba(255,255,255,0.45), transparent 45%)" }} />
-      <Icon className="relative h-8 w-8" style={{ color: "#1F271B" }} strokeWidth={2.4} />
-      <span className="relative mt-1 font-display text-[11px] uppercase leading-none tracking-wider" style={{ color: "#1F271B" }}>
-        {tech ? "Tech" : "Gaming"}
-      </span>
-    </div>
-  );
+const ACTIVITY: Record<SideId, string[]> = {
+  tech: ["wiring an n8n flow", "writing SQL", "shipping an AI agent"],
+  gaming: ["clutching a 1v3", "ranked grind", "watching the VOD back"],
 };
 
-const VsCoin = ({ hovered, inView }: { hovered: SideId | null; inView: boolean }) => {
+/**
+ * Sits on the seam: a character on a swivel chair between a coding desk and a gaming rig.
+ * Hovering a side turns him to that desk; left alone, he switches on his own every few seconds.
+ */
+const DeskCorner = ({ mode, hovered, inView }: { mode: SideId; hovered: SideId | null; inView: boolean }) => {
   const reduce = useReducedMotion();
-  // Hovering one side nudges you to the other: show the opposite face
-  const target = hovered === "tech" ? 180 : hovered === "gaming" ? 0 : null;
-  const ringText =
-    hovered === "tech" ? "ENTER GAMING ✦ ENTER GAMING ✦ " : hovered === "gaming" ? "ENTER TECH ✦ ENTER TECH ✦ " : "PICK YOUR SIDE ✦ PICK YOUR SIDE ✦ ";
-  const ink = "#FAF0D7";
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (reduce) return;
+    const id = window.setInterval(() => setStep((n) => n + 1), 2100);
+    return () => window.clearInterval(id);
+  }, [reduce]);
+  const list = ACTIVITY[mode];
+  const label = list[step % list.length];
+  const gaming = mode === "gaming";
 
   return (
     <motion.div
-      initial={{ scale: 0, rotate: -180 }}
-      animate={inView ? { scale: 1, rotate: 0, left: hovered === "tech" ? "75%" : hovered === "gaming" ? "22%" : "50%" } : {}}
-      transition={{ type: "spring", stiffness: 160, damping: 18 }}
-      style={{ left: "50%" }}
-      className="pointer-events-none absolute top-1/2 z-20 hidden -translate-x-1/2 -translate-y-1/2 md:block"
+      initial={{ opacity: 0, y: 80 }}
+      animate={inView ? { opacity: 1, y: 0 } : {}}
+      transition={{ duration: 0.9, ease: EASE }}
+      style={{ left: "50%", x: "-50%" }}
+      className="pointer-events-none absolute bottom-0 z-20 hidden h-[500px] w-[480px] md:block"
     >
-      <div className="relative flex h-44 w-44 items-center justify-center">
-        {/* energy pulses */}
-        {!reduce &&
-          [0, 1].map((k) => (
-            <motion.span
-              key={k}
-              className="absolute rounded-full border-2"
-              style={{ width: COIN, height: COIN, borderColor: hovered === "tech" ? "#C6F24E" : "#F77F1A" }}
-              animate={{ scale: [1, 1.55], opacity: [0.7, 0] }}
-              transition={{ duration: 2, repeat: Infinity, delay: k, ease: "easeOut" }}
-            />
-          ))}
+      {/* room light: warm lamp glow for tech, RGB wash for gaming */}
+      <motion.div
+        aria-hidden
+        className="absolute inset-x-6 bottom-6 top-20 rounded-full blur-3xl"
+        animate={{ opacity: gaming ? 0 : 0.45 }}
+        transition={{ duration: 1.1, ease: EASE }}
+        style={{ background: "radial-gradient(circle at 35% 55%, #FFC46B, transparent 65%)" }}
+      />
+      <motion.div
+        aria-hidden
+        className="absolute inset-x-4 bottom-4 top-16 overflow-hidden rounded-full blur-2xl"
+        animate={{ opacity: gaming ? 0.7 : 0 }}
+        transition={{ duration: 1.1, ease: EASE }}
+      >
+        <div
+          className="absolute -inset-1/2"
+          style={{ background: "conic-gradient(#FF3D8B, #9B5DE5, #3DC7FF, #C6F24E, #FFB13D, #FF3D8B)" }}
+        />
+      </motion.div>
 
-        {/* orbiting ring text on a dark band */}
-        <div className="absolute inset-0 rounded-full border-2 border-[#FAF0D7] bg-[#1F271B] shadow-[0_0_0_2px_#1F271B,5px_5px_0_2px_rgba(31,39,27,0.45)]" />
-        <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full animate-spin-slow">
-          <defs>
-            <path id="vs-ring" d="M 50,50 m -42,0 a 42,42 0 1,1 84,0 a 42,42 0 1,1 -84,0" />
-          </defs>
-          <text fill={ink} fontFamily="inherit" fontSize="7.6" fontWeight="bold" letterSpacing="0.2em">
-            <textPath href="#vs-ring">{ringText}</textPath>
-          </text>
-        </svg>
+      <SceneSlot className="absolute inset-0">{(on) => <DeskScene active={on} mode={mode} />}</SceneSlot>
 
-        {/* the coin */}
-        <div style={{ perspective: 700, width: COIN, height: COIN }} className="relative">
-          <motion.div
-            className="relative h-full w-full"
-            style={{ transformStyle: "preserve-3d" }}
-            animate={target === null ? (reduce ? { rotateY: 0 } : { rotateY: [0, 0, 180, 180, 360] }) : { rotateY: target }}
-            transition={
-              target === null
-                ? { duration: 4.5, repeat: Infinity, ease: "easeInOut", times: [0, 0.3, 0.5, 0.8, 1] }
-                : { type: "spring", stiffness: 120, damping: 14 }
-            }
+      {/* what he's doing right now */}
+      <div className="absolute inset-x-0 top-2 flex justify-center">
+        <AnimatePresence mode="wait">
+          <motion.span
+            key={`${mode}-${label}`}
+            initial={{ y: 8, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -8, opacity: 0 }}
+            transition={{ duration: 0.35, ease: EASE }}
+            className="flex items-center gap-2 whitespace-nowrap rounded-full border-2 border-[#1F271B] px-3 py-1 font-grotesk text-[10px] font-bold uppercase tracking-widest shadow-[3px_3px_0_#1F271B]"
+            style={{ background: ACCENT, color: "#1F271B" }}
           >
-            {/* thickness: stacked edge discs */}
-            {Array.from({ length: EDGE }).map((_, i) => (
-              <span
-                key={i}
-                className="absolute inset-0 rounded-full"
-                style={{
-                  transform: `translateZ(${i - EDGE / 2 + 0.5}px)`,
-                  background: i % 3 === 0 ? "#3B3A1E" : "#1F271B",
-                }}
-              />
-            ))}
-            <CoinFace />
-            <CoinFace back />
-          </motion.div>
-        </div>
-
-        {/* VS tag pinned under the coin */}
-        <motion.span
-          className="absolute -bottom-1 rounded-md border-2 border-[#1F271B] bg-[#FAF0D7] px-2.5 py-0.5 font-display text-sm uppercase leading-none shadow-[3px_3px_0_#1F271B]"
-          animate={reduce ? undefined : { rotate: [-4, 4, -4] }}
-          transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-          style={{ color: "#F77F1A" }}
-        >
-          VS
-        </motion.span>
+            <span className="relative flex h-2 w-2">
+              <span className="relative h-2 w-2 rounded-full bg-[#1F271B]" />
+            </span>
+            {label}
+          </motion.span>
+        </AnimatePresence>
       </div>
     </motion.div>
   );
@@ -374,26 +256,46 @@ const SplitPortal = () => {
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-120px" });
   const [hovered, setHovered] = useState<SideId | null>(null);
+  const reduce = useReducedMotion();
+  // Nobody hovering: the character switches desks on his own so both sides get seen (touch included)
+  const [auto, setAuto] = useState<SideId>("tech");
+  useEffect(() => {
+    if (hovered || !inView || reduce) return;
+    const id = window.setInterval(() => setAuto((a) => (a === "tech" ? "gaming" : "tech")), 5200);
+    return () => window.clearInterval(id);
+  }, [hovered, inView, reduce]);
+  const deskMode = hovered ?? auto;
 
   return (
     <section id="sides" ref={ref} className="relative overflow-hidden border-b-2 border-foreground">
-      {/* Panels — hovered side grows, the other gives way */}
+      {/* Panels — equal halves; hover only focuses (no resizing, which forced a relayout every frame) */}
       <div className="relative flex flex-col md:h-[88vh] md:flex-row">
         {sides.map((side, i) => (
-          <motion.div
-            key={side.id}
-            animate={{
-              flex: hovered === side.id ? 1.6 : hovered ? 0.75 : 1,
-            }}
-            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-            className="flex md:min-w-0"
-          >
+          <div key={side.id} className="flex md:min-w-0 md:flex-1">
             <Panel side={side} hovered={hovered} setHovered={setHovered} index={i} inView={inView} />
-          </motion.div>
+          </div>
         ))}
 
-        {/* 3D coin on the seam — flips between the two sides, snaps to the other side on hover */}
-        <VsCoin hovered={hovered} inView={inView} />
+        {/* Character on the seam — swivels to whichever desk you hover */}
+        <DeskCorner mode={deskMode} hovered={hovered} inView={inView} />
+      </div>
+
+      {/* How this section was made */}
+      <div className="relative border-t-2 border-foreground bg-background px-6 py-6 md:px-10">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 md:flex-row md:items-center md:gap-8">
+          <span
+            className="flex shrink-0 items-center gap-2 self-start rounded-full border-2 border-foreground px-3 py-1 font-grotesk text-[10px] font-bold uppercase tracking-widest md:self-auto"
+            style={{ background: ACCENT }}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Built with Claude
+          </span>
+          <p className="text-sm leading-relaxed text-foreground/80 md:text-[15px]">
+            I made this section with Claude Code: the desk, the person on the chair and the lighting are all code, shaped by
+            prompting, checking it in the browser and changing it until it felt right. Most of my experiments start the same
+            way now. I try the idea quickly with Claude and keep what works.
+          </p>
+        </div>
       </div>
     </section>
   );

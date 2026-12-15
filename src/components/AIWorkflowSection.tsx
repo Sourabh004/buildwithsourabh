@@ -1,8 +1,23 @@
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { useState } from "react";
-import { MessageSquare, Users, FileText, Zap, Play, CheckCircle2 } from "lucide-react";
+import { MessageSquare, Users, FileText, Zap, Play, CheckCircle2, Gauge, ShieldCheck, MessagesSquare } from "lucide-react";
 import { SectionHeading } from "./brutal";
-const workflows = [
+
+type Workflow = {
+  num: string;
+  icon: typeof MessageSquare;
+  title: string;
+  tagline: string;
+  description: string;
+  steps: string[];
+  color: string;
+  /** what it runs on (window bar label); defaults to n8n */
+  tool?: string;
+  /** false = still being set up */
+  live?: boolean;
+};
+
+const workflows: Workflow[] = [
   {
     num: "01",
     icon: MessageSquare,
@@ -43,12 +58,45 @@ const workflows = [
     steps: ["Preferences in", "LLM agent ranks options", "Top matches picked", "JSON response"],
     color: "#C6F24E",
   },
+  {
+    num: "05",
+    icon: Gauge,
+    title: "AI APPLICATION SCORING",
+    tagline: "Every application scored, none missed.",
+    description:
+      "An LLM scores each new trip application and the score feeds the invite flow. A recovery run every 6 hours picks up anything the main run missed. When Airtable hit its record limit and scoring stopped, I moved old rows to an archive base to bring it back.",
+    steps: ["Application submitted", "LLM scores the fit", "Score sent to invite flow", "6-hourly recovery run"],
+    color: "#FF7A9C",
+  },
+  {
+    num: "06",
+    icon: ShieldCheck,
+    title: "SCHEDULED AI CHECKS",
+    tagline: "Problems caught before customers do.",
+    description:
+      "Claude routines that run on a schedule: a daily check for failed automations, a daily email-health check, and a weekly check for trips saved without a destination (which breaks tax calculation). Each one posts what it found to Slack.",
+    steps: ["Schedule fires", "Claude reads logs and data", "Checks against rules", "Slack summary of issues"],
+    color: "#FCAD50",
+    tool: "claude routines",
+  },
+  {
+    num: "07",
+    icon: MessagesSquare,
+    title: "WHATSAPP GROUP AGENT",
+    tagline: "Trip groups, kept in order.",
+    description:
+      "Hermes, an AI agent in our trip WhatsApp groups. It keeps a searchable archive of group messages and sends approved updates. Moderation, flagging messages that need a person, is being added now.",
+    steps: ["Group message arrives", "Archived to Postgres", "Agent checks for issues", "Flag to team or approved reply"],
+    color: "#019EA5",
+    tool: "hermes agent",
+    live: false,
+  },
 ];
 
 const INK = "#1F271B";
 
 /** n8n-style canvas: the selected workflow's steps as connected nodes, with a pulse running through them */
-const FlowCanvas = ({ wf }: { wf: (typeof workflows)[number] }) => {
+const FlowCanvas = ({ wf }: { wf: Workflow }) => {
   const reduce = useReducedMotion();
   const n = wf.steps.length;
 
@@ -68,16 +116,23 @@ const FlowCanvas = ({ wf }: { wf: (typeof workflows)[number] }) => {
             <span className="h-2.5 w-2.5 rounded-full bg-[#FCAD50]" />
             <span className="h-2.5 w-2.5 rounded-full bg-[#C6F24E]" />
           </span>
-          n8n · {wf.title.toLowerCase()}
+          {wf.tool ?? "n8n"} · {wf.title.toLowerCase()}
         </span>
-        <span className="flex items-center gap-1.5 rounded-full border border-[#C6F24E]/50 px-2 py-0.5 font-grotesk text-[9px] font-black uppercase tracking-widest text-[#C6F24E]">
-          <motion.span
-            animate={reduce ? undefined : { opacity: [1, 0.3, 1] }}
-            transition={{ duration: 1.2, repeat: Infinity }}
-            className="h-1.5 w-1.5 rounded-full bg-[#C6F24E]"
-          />
-          Active
-        </span>
+        {wf.live === false ? (
+          <span className="flex items-center gap-1.5 rounded-full border border-[#FCAD50]/60 px-2 py-0.5 font-grotesk text-[9px] font-black uppercase tracking-widest text-[#FCAD50]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#FCAD50]" />
+            Being set up
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 rounded-full border border-[#C6F24E]/50 px-2 py-0.5 font-grotesk text-[9px] font-black uppercase tracking-widest text-[#C6F24E]">
+            <motion.span
+              animate={reduce ? undefined : { opacity: [1, 0.3, 1] }}
+              transition={{ duration: 1.2, repeat: Infinity }}
+              className="h-1.5 w-1.5 rounded-full bg-[#C6F24E]"
+            />
+            Active
+          </span>
+        )}
       </div>
 
       <AnimatePresence mode="wait">
@@ -153,10 +208,10 @@ const AIWorkflowSection = () => {
     <section id="ai-workflows" className="section-padding">
       <div className="mx-auto max-w-6xl">
         <SectionHeading
-          label="Powered by n8n"
+          label="n8n · Claude · agents"
           aside={
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Built at The Experience Co. on n8n with Claude/GPT, Airtable, Postgres and MCP. Pick one to watch it run.
+              Built at The Experience Co., mostly on n8n with Claude/GPT, Airtable, Postgres and MCP. Pick one to watch it run.
             </p>
           }
         >

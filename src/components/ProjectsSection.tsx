@@ -1,6 +1,6 @@
 import { motion, useScroll, useTransform, useInView } from "framer-motion";
 import { useRef } from "react";
-import { TrendingUp, DollarSign, PhoneCall, Compass } from "lucide-react";
+import { TrendingUp, DollarSign, PhoneCall, Compass, SquareKanban, Mail } from "lucide-react";
 
 const projects = [
   {
@@ -46,6 +46,28 @@ const projects = [
     number: "04",
     color: "#9B5DE5",
     where: "STAN",
+  },
+  {
+    icon: SquareKanban,
+    title: "Engineering Tracker",
+    problem: "I wanted a Linear-style tracker for engineering work that we fully own, data included.",
+    approach: "Built a standalone app in a new repo: Next.js front end, Airtable as the database, and its own sign-in with NextAuth.",
+    tools: ["Next.js", "Airtable", "NextAuth", "Claude Code"],
+    impact: "Our own tracker, end to end",
+    number: "05",
+    color: "#FF7A9C",
+    where: "Side build",
+  },
+  {
+    icon: Mail,
+    title: "Customer Email Dashboard",
+    problem: "There was no single view of which customer emails actually went out and were opened.",
+    approach: "A live dashboard on Brevo data: sends and opens for each email template, checked against the team's comms plan, with staff test sends left out by default.",
+    tools: ["Brevo API", "JavaScript", "Data viz"],
+    impact: "Sends and opens per template, live",
+    number: "06",
+    color: "#3DA35D",
+    where: "The Experience Co.",
   },
 ];
 
